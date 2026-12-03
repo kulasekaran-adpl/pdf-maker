@@ -446,16 +446,26 @@
       <input type="text" id="docCode" placeholder="Company document" />
 
       <label>Title</label>
-      <input type="text" id="docTitle" placeholder="OMS React Storefront Accelerator" />
+      <textarea id="docTitle" rows="2" placeholder="Document title — press Enter for a new line"></textarea>
 
       <label>Subtitle</label>
-      <input type="text" id="docSubtitle" placeholder="Capability Center Walkthrough" />
+      <textarea id="docSubtitle" rows="2" placeholder="Subtitle — press Enter for a new line"></textarea>
 
       <label>Cover details <span class="opt">optional; any text you want</span></label>
       <input type="text" id="docTags" placeholder="Department · Prepared for · Confidential" />
 
       <label>Cover accent line <span class="opt">optional</span></label>
-      <input type="text" id="docMaturity" placeholder="Prepared for your team" />
+      <textarea id="docMaturity" rows="2" placeholder="Prepared for your team"></textarea>
+      <label>Title size <span class="opt">points</span></label>
+      <input type="number" id="coverTitleSize" min="12" max="60" value="24" />
+      <label>Title color</label><input type="color" id="coverTitleColor" value="#172033" />
+      <label>Subtitle size <span class="opt">points</span></label>
+      <input type="number" id="coverSubtitleSize" min="8" max="36" value="13" />
+      <label>Subtitle color</label><input type="color" id="coverSubtitleColor" value="#687386" />
+      <label>Cover text alignment</label>
+      <select id="coverAlign"><option value="center">Center</option><option value="left">Left</option><option value="right">Right</option></select>
+      <label>Cover content vertical position <span class="opt">higher ↔ lower</span></label>
+      <input type="range" id="coverVertical" min="20" max="70" value="40" />
 
       <label>Footer text</label>
       <input type="text" id="footerText" placeholder="Company name · Confidential" />
@@ -542,7 +552,7 @@
   docTagsEl.value = '';
   docMaturityEl.value = '';
 
-  [docCodeEl, docTitleEl, docSubtitleEl, docTagsEl, docMaturityEl, $('footerText'), $('showPageNumbers')].forEach(el=>{
+  [docCodeEl, docTitleEl, docSubtitleEl, docTagsEl, docMaturityEl, $('footerText'), $('showPageNumbers'), $('coverTitleSize'), $('coverTitleColor'), $('coverSubtitleSize'), $('coverSubtitleColor'), $('coverAlign'), $('coverVertical')].forEach(el=>{
     el.addEventListener('input', renderPreview);
   });
 
@@ -2562,12 +2572,16 @@
         const sheet = document.createElement('div');
         sheet.className = 'sheet cover' + (sh.orientation === 'landscape' ? ' landscape' : '');
         sheet.style.position = 'relative';
+        const coverAlign = $('coverAlign').value;
+        sheet.style.textAlign = coverAlign;
+        sheet.style.justifyContent = 'flex-start';
+        sheet.style.paddingTop = `calc(${Number($('coverVertical').value)}% - 25px)`;
         const tags = docTagsEl.value.trim();
         const maturity = docMaturityEl.value.trim();
         sheet.innerHTML = `
           ${docCode ? `<div class="doccode">${escapeHtml(docCode)}</div>` : ''}
-          <div class="ctitle">${escapeHtml(docTitle)}</div>
-          <div class="csub">${escapeHtml(docSubtitleEl.value || '')}</div>
+          <div class="ctitle" style="font-size:${Math.max(12,Math.min(60,Number($('coverTitleSize').value)||24))}pt;color:${escapeHtml($('coverTitleColor').value)};white-space:pre-wrap;max-width:none;width:100%">${escapeHtml(docTitle)}</div>
+          <div class="csub" style="font-size:${Math.max(8,Math.min(36,Number($('coverSubtitleSize').value)||13))}pt;color:${escapeHtml($('coverSubtitleColor').value)};white-space:pre-wrap">${escapeHtml(docSubtitleEl.value || '')}</div>
           ${tags ? `<div class="ctags">${escapeHtml(tags)}</div>` : ''}
           ${maturity ? `<div class="cmaturity">${escapeHtml(maturity)}</div>` : ''}
           <div class="sheet-footer" style="position:absolute; left:32px; right:32px; bottom:26px;">
@@ -2693,19 +2707,25 @@
         applyDocFont(doc, 'helvetica', 'bold', 24);
         const titleLines = doc.splitTextToSize(toWinAnsiFallback(docTitle), PW - MARGIN_X * 2 - 30);
         // Split original docTitle by words into matching lines so Unicode stays intact
-        const rawTitleLines = splitDisplayLines(doc, docTitle, PW - MARGIN_X * 2 - 30, 'helvetica', 'bold', 24, INK);
-        let ty = PH * 0.40 + 10;
+        const titleSize = Math.max(12, Math.min(60, Number($('coverTitleSize').value) || 24));
+        const coverColor = ($('coverTitleColor').value || '#172033').match(/[0-9a-f]{2}/gi).map(v=>parseInt(v,16));
+        const coverY = Math.max(20, Math.min(70, Number($('coverVertical').value) || 40)) / 100;
+        const coverTextAlign = $('coverAlign').value;
+        const rawTitleLines = splitDisplayLines(doc, docTitle, PW - MARGIN_X * 2 - 30, 'helvetica', 'bold', titleSize, coverColor);
+        let ty = PH * coverY + 10;
         (rawTitleLines.length ? rawTitleLines : titleLines).forEach(line=>{
-          drawSafePdfText(doc, line, PW / 2, ty, {
-            font:'helvetica', style:'bold', sizePt: 24, color: INK, align:'center'
+          drawSafePdfText(doc, line, coverTextAlign === 'left' ? MARGIN_X : coverTextAlign === 'right' ? PW - MARGIN_X : PW / 2, ty, {
+            font:'helvetica', style:'bold', sizePt: titleSize, color: coverColor, align:coverTextAlign
           });
-          ty += 9.5;
+          ty += titleSize * 0.4;
         });
 
         if (docSubtitle){
-          drawSafePdfText(doc, docSubtitle, PW / 2, ty + 3, {
-            font:'helvetica', style:'normal', sizePt: 13.5, color: MUTED, align:'center'
-          });
+          const subtitleSize = Math.max(8, Math.min(36, Number($('coverSubtitleSize').value) || 13));
+          const subtitleColor = ($('coverSubtitleColor').value || '#687386').match(/[0-9a-f]{2}/gi).map(v=>parseInt(v,16));
+          splitDisplayLines(doc, docSubtitle, PW - MARGIN_X * 2 - 30, 'helvetica', 'normal', subtitleSize, subtitleColor).forEach((line,i)=>drawSafePdfText(doc, line, coverTextAlign === 'left' ? MARGIN_X : coverTextAlign === 'right' ? PW - MARGIN_X : PW / 2, ty + 3 + i * subtitleSize * .45, {
+            font:'helvetica', style:'normal', sizePt: subtitleSize, color: subtitleColor, align:coverTextAlign
+          }));
           ty += 3;
         }
         if (tags){
@@ -2865,8 +2885,9 @@
   function splitDisplayLines(doc, str, maxW, font, style, sizePt, color){
     const cleaned = cleanControlChars(str || '');
     if (!cleaned) return [''];
-    const words = cleaned.split(/\s+/);
     const lines = [];
+    for (const paragraph of cleaned.split(/\r?\n/)){
+    const words = paragraph.split(/\s+/);
     let cur = '';
     for (const wd of words){
       const cand = cur ? cur + ' ' + wd : wd;
@@ -2877,7 +2898,8 @@
         cur = cand;
       }
     }
-    if (cur || lines.length === 0) lines.push(cur);
+    if (cur || paragraph === '') lines.push(cur);
+    }
     return lines;
   }
 
@@ -4371,18 +4393,23 @@
       const coverBotMar = orient === 'landscape' ? 700 : 1200;
 
       const coverPs = [];
+      const coverTitleSize = Math.max(12,Math.min(60,Number($('coverTitleSize').value)||24));
+      const coverSubtitleSize = Math.max(8,Math.min(36,Number($('coverSubtitleSize').value)||13));
+      const coverAlign = $('coverAlign').value;
+      const docTitleHex = $('coverTitleColor').value.replace('#','').toUpperCase();
+      const docSubtitleHex = $('coverSubtitleColor').value.replace('#','').toUpperCase();
       coverPs.push(docxParagraphXml(
         docxTextRunXml(docCode, { bold:true, sizePt:12, color: rgbHex(BLUE) }),
         { align:'center', spacing:{ before:0, after:150, line:260, lineRule:'auto' } }
       ));
       coverPs.push(docxParagraphXml(
-        docxTextRunXml(docTitle, { bold:true, sizePt:24, color: rgbHex(INK) }),
-        { align:'center', spacing:{ before:0, after:150, line:288, lineRule:'auto' } }
+        docxTextRunXml(docTitle, { bold:true, sizePt:coverTitleSize, color: docTitleHex }),
+        { align:coverAlign, spacing:{ before:0, after:150, line:288, lineRule:'auto' } }
       ));
       if (docSubtitle){
         coverPs.push(docxParagraphXml(
-          docxTextRunXml(docSubtitle, { sizePt:13.5, color: rgbHex(MUTED) }),
-          { align:'center', spacing:{ before:0, after:260, line:280, lineRule:'auto' } }
+          docxTextRunXml(docSubtitle, { sizePt:coverSubtitleSize, color: docSubtitleHex }),
+          { align:coverAlign, spacing:{ before:0, after:260, line:280, lineRule:'auto' } }
         ));
       }
       if (tags){
