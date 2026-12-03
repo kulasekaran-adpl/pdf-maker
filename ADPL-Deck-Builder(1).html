@@ -425,7 +425,7 @@
       <span class="name">ADPL</span>
     </div>
     <div class="tool-title">Capability Deck Builder</div>
-    <div class="tool-sub">Fill in the fields below to generate a client-ready PDF or editable Word (.docx) walkthrough in the AD-EC template style — cover page, screenshot pages, and text-only pages.</div>
+    <div class="tool-sub">Create and customize company documents: design a cover, add text or image pages, and export to PDF or editable Word.</div>
 
     <!-- COVER -->
     <div class="section">
@@ -442,8 +442,8 @@
         </label>
       </div>
 
-      <label>Doc Code <span class="opt">e.g. AD-EC-001</span></label>
-      <input type="text" id="docCode" placeholder="AD-EC-001" />
+      <label>Cover label <span class="opt">optional; e.g. Internal, Proposal, Annual Report</span></label>
+      <input type="text" id="docCode" placeholder="Company document" />
 
       <label>Title</label>
       <input type="text" id="docTitle" placeholder="OMS React Storefront Accelerator" />
@@ -451,11 +451,16 @@
       <label>Subtitle</label>
       <input type="text" id="docSubtitle" placeholder="Capability Center Walkthrough" />
 
-      <label>Category tags <span class="opt">optional, pipe-separated</span></label>
-      <input type="text" id="docTags" placeholder="Storefront | Customer Experience | Enterprise Commerce" />
+      <label>Cover details <span class="opt">optional; any text you want</span></label>
+      <input type="text" id="docTags" placeholder="Department · Prepared for · Confidential" />
 
-      <label>Maturity <span class="opt">optional</span></label>
-      <input type="text" id="docMaturity" placeholder="Maturity: Reusable" />
+      <label>Cover accent line <span class="opt">optional</span></label>
+      <input type="text" id="docMaturity" placeholder="Prepared for your team" />
+
+      <label>Footer text</label>
+      <input type="text" id="footerText" placeholder="Company name · Confidential" />
+      <label>Page numbering</label>
+      <select id="showPageNumbers"><option value="yes">Show page numbers</option><option value="no">Hide page numbers</option></select>
     </div>
 
     <!-- PAGES -->
@@ -473,7 +478,7 @@
         <button class="gen-btn" id="generateBtn">⬇ Download PDF</button>
         <button class="gen-btn docx" id="generateDocxBtn">⬇ Download DOCX</button>
       </div>
-      <div class="gen-note">US Letter · PDF &amp; editable Word (.docx) · matches AD-EC template</div>
+      <div class="gen-note">PDF &amp; editable Word (.docx) · configurable page layouts</div>
     </div>
   </div>
 
@@ -531,13 +536,13 @@
   const previewWrap = $('previewWrap');
   const pageCountLabel = $('pageCountLabel');
 
-  docCodeEl.value = 'AD-EC-001';
-  docTitleEl.value = 'OMS React Storefront Accelerator';
-  docSubtitleEl.value = 'Capability Center Walkthrough';
-  docTagsEl.value = 'Storefront | Customer Experience | Enterprise Commerce';
-  docMaturityEl.value = 'Maturity: Reusable';
+  docCodeEl.value = '';
+  docTitleEl.value = '';
+  docSubtitleEl.value = '';
+  docTagsEl.value = '';
+  docMaturityEl.value = '';
 
-  [docCodeEl, docTitleEl, docSubtitleEl, docTagsEl, docMaturityEl].forEach(el=>{
+  [docCodeEl, docTitleEl, docSubtitleEl, docTagsEl, docMaturityEl, $('footerText'), $('showPageNumbers')].forEach(el=>{
     el.addEventListener('input', renderPreview);
   });
 
@@ -2546,9 +2551,9 @@
     pageCountLabel.textContent = total + (total === 1 ? ' page' : ' pages') +
       (extraAutoPages > 0 ? ` (${extraAutoPages} auto-continued)` : '');
 
-    const docCode = docCodeEl.value || 'AD-EC-000';
+    const docCode = docCodeEl.value || '';
     const docTitle = docTitleEl.value || 'Untitled Deck';
-    const footerBrand = `${docCodeEl.value || ''} | ${docTitleEl.value || ''}`;
+    const footerBrand = $('footerText').value.trim() || [docCodeEl.value, docTitleEl.value].filter(Boolean).join(' | ');
 
     deck.sheets.forEach((sh)=>{
       if (sh.kind === 'cover'){
@@ -2560,7 +2565,7 @@
         const tags = docTagsEl.value.trim();
         const maturity = docMaturityEl.value.trim();
         sheet.innerHTML = `
-          <div class="doccode">${escapeHtml(docCode)}</div>
+          ${docCode ? `<div class="doccode">${escapeHtml(docCode)}</div>` : ''}
           <div class="ctitle">${escapeHtml(docTitle)}</div>
           <div class="csub">${escapeHtml(docSubtitleEl.value || '')}</div>
           ${tags ? `<div class="ctags">${escapeHtml(tags)}</div>` : ''}
@@ -2678,10 +2683,10 @@
         doc.addPage('letter', sh.orientation);
       }
       const { w: PW, h: PH } = pageSize(sh.orientation);
-      drawFooter(doc, PW, PH, MARGIN_X, docCode, docTitle, sh.pageNum, total);
+      drawFooter(doc, PW, PH, MARGIN_X, docCode, docTitle, sh.pageNum, total, $('footerText').value.trim(), $('showPageNumbers').value === 'yes');
 
       if (sh.kind === 'cover'){
-        drawSafePdfText(doc, docCode, PW / 2, PH * 0.40, {
+        if (docCode) drawSafePdfText(doc, docCode, PW / 2, PH * 0.40, {
           font:'helvetica', style:'bold', sizePt: 12, color: BLUE, align:'center'
         });
 
@@ -2894,20 +2899,20 @@
     doc.save(filename);
   }
 
-  function drawFooter(doc, PW, PH, marginX, docCode, docTitle, pageNum, total){
+  function drawFooter(doc, PW, PH, marginX, docCode, docTitle, pageNum, total, customText, showPageNumbers){
     const fy = PH - 20;
     doc.setDrawColor(...LINE);
     doc.setLineWidth(0.3);
     doc.line(marginX, fy, PW - marginX, fy);
     try{ doc.addImage(LOGO_DATA_URL, 'PNG', marginX, fy + 3.2, 4.6, 4.6, 'adpl_footer_logo', 'FAST'); }catch(e){}
-    const pageText = `Page ${pageNum} of ${total}`;
-    const pageW = measureSafeTextWidth(doc, pageText, 'helvetica', 'normal', 8.2, MUTED);
+    const pageText = showPageNumbers ? `Page ${pageNum} of ${total}` : '';
+    const pageW = pageText ? measureSafeTextWidth(doc, pageText, 'helvetica', 'normal', 8.2, MUTED) : 0;
     const maxBrandW = Math.max(30, PW - marginX * 2 - 6.5 - pageW - 6);
-    const brandText = truncateToWidth(doc, `${docCode} | ${docTitle}`, maxBrandW, 'helvetica', 'bold', 8.2, INK);
+    const brandText = truncateToWidth(doc, customText || [docCode, docTitle].filter(Boolean).join(' | '), maxBrandW, 'helvetica', 'bold', 8.2, INK);
     drawSafePdfText(doc, brandText, marginX + 6.5, fy + 6.8, {
       font:'helvetica', style:'bold', sizePt: 8.2, color: INK, align:'left'
     });
-    drawSafePdfText(doc, pageText, PW - marginX, fy + 6.8, {
+    if (pageText) drawSafePdfText(doc, pageText, PW - marginX, fy + 6.8, {
       font:'helvetica', style:'normal', sizePt: 8.2, color: MUTED, align:'right'
     });
   }
