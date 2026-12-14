@@ -1,0 +1,33 @@
+import { Document, Packer, Paragraph, TextRun, ImageRun, HeadingLevel, Table, TableRow, TableCell, WidthType, AlignmentType } from 'docx';
+import { download, filename } from './export';
+
+function textRuns(node) {
+  if (node.type === 'text') {
+    const marks = node.marks || [];
+    return [new TextRun({text:node.text || '', bold:marks.some(m=>m.type==='bold'), italics:marks.some(m=>m.type==='italic'), underline:marks.some(m=>m.type==='underline')?{}:undefined, strike:marks.some(m=>m.type==='strike'), color:marks.find(m=>m.type==='textStyle')?.attrs?.color?.replace('#','')})];
+  }
+  if (node.type === 'hardBreak') return [new TextRun({break:1})];
+  return (node.content || []).flatMap(textRuns);
+}
+function convertNode(node, images, listType) {
+  if (node.type === 'table') return [new Table({width:{size:100,type:WidthType.PERCENTAGE},rows:(node.content || []).map(row=>new TableRow({children:(row.content || []).map(cell=>{const children=(cell.content || []).flatMap(child=>convertNode(child,images));return new TableCell({children:children.length ? children : [new Paragraph('')]});})}))})];
+  if (node.type === 'bulletList' || node.type === 'orderedList') return (node.content || []).flatMap(item=>(item.content || []).flatMap(child=>convertNode(child,images,node.type)));
+  if (node.type === 'blockquote') return (node.content || []).flatMap(child=>convertNode(child,images));
+  if (node.type === 'horizontalRule') return [new Paragraph({text:'────────────────────────'})];
+  if (node.type === 'image') { const image=images.get(node); return [new Paragraph({children:[new ImageRun({type:'png',data:image.data,transformation:{width:image.width,height:image.height},altText:{title:node.attrs?.alt || 'Image',description:node.attrs?.alt || 'Image',name:node.attrs?.alt || 'Image'}})]})]; }
+  if (node.type === 'paragraph' || node.type === 'heading') return [new Paragraph({children:textRuns(node),heading:node.type==='heading'?({1:HeadingLevel.HEADING_1,2:HeadingLevel.HEADING_2,3:HeadingLevel.HEADING_3}[node.attrs?.level] || HeadingLevel.HEADING_3):undefined,bullet:listType==='bulletList'?{level:0}:undefined,numbering:listType==='orderedList'?{reference:'ordered',level:0}:undefined,alignment:({center:AlignmentType.CENTER,right:AlignmentType.RIGHT,justify:AlignmentType.JUSTIFIED})[node.attrs?.textAlign],spacing:{after:160}})];
+  return (node.content || []).flatMap(child=>convertNode(child,images));
+}
+async function prepareImages(json) {
+  const nodes=[]; const walk=node=>{if(node.type==='image')nodes.push(node);(node.content || []).forEach(walk);}; walk(json);
+  const images=new Map();
+  await Promise.all(nodes.map(node=>new Promise((resolve,reject)=>{
+    const image=new Image(); image.onload=()=>{try{const scale=Math.min(1,600/image.naturalWidth,800/image.naturalHeight);const width=Math.max(1,Math.round(image.naturalWidth*scale)),height=Math.max(1,Math.round(image.naturalHeight*scale));const canvas=document.createElement('canvas');canvas.width=width;canvas.height=height;canvas.getContext('2d').drawImage(image,0,0,width,height);const binary=atob(canvas.toDataURL('image/png').split(',')[1]);const data=Uint8Array.from(binary,c=>c.charCodeAt(0));images.set(node,{data,width,height});resolve();}catch{reject(new Error('Could not embed an image. Use an image inserted from your device.'));}}; image.onerror=()=>reject(new Error('Could not load an image for Word export.')); image.src=node.attrs?.src || '';
+  })));
+  return images;
+}
+export async function exportDocx(json,title) {
+  const images=await prepareImages(json);const children=(json.content || []).flatMap(node=>convertNode(node,images));
+  const doc=new Document({numbering:{config:[{reference:'ordered',levels:[{level:0,format:'decimal',text:'%1.',alignment:AlignmentType.START}]}]},sections:[{children:children.length?children:[new Paragraph('')]}]});
+  download(await Packer.toBlob(doc),`${filename(title)}.docx`,'application/vnd.openxmlformats-officedocument.wordprocessingml.document');
+}
