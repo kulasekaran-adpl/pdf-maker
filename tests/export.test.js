@@ -71,7 +71,28 @@ it('preserves page-aware cover styling, table grid, links, and correctly positio
   expect(xml).toContain('w:val="center"');expect(xml).toContain('w:pageBreakBefore');expect(xml).toContain('w:type="page"');
   expect(xml).toContain('w:tblGrid');expect(xml).toContain('w:gridCol');expect(xml).toContain('w:fill="F1F6F8"');
   expect(xml).toContain('w:hyperlink');expect(strFromU8(files['word/_rels/document.xml.rels'])).toContain('https://example.com');
-  expect(styles).toContain('DM Sans');expect(header).toContain('w:tab');expect(footer).toContain('w:tab');
+  expect(styles).toContain('DM Sans');
+  const ns='http://schemas.openxmlformats.org/wordprocessingml/2006/main';
+  for(const [xmlContent,left,right] of [[header,'ADPL','PROJECT'],[footer,'LEFT','RIGHT']]) {
+    const doc=new DOMParser().parseFromString(xmlContent,'application/xml');const cells=Array.from(doc.getElementsByTagNameNS(ns,'tc'));
+    expect(cells).toHaveLength(2);expect(cells[0].textContent).toContain(left);expect(cells[0].textContent).not.toContain(right);expect(cells[1].textContent).toContain(right);
+    const jc=cells[1].getElementsByTagNameNS(ns,'jc')[0];expect(jc.getAttributeNS(ns,'val')).toBe('right');
+  }
+  expect(footer).toContain('PAGE');expect(footer).toContain('NUMPAGES');
+  expect(xml).toMatch(/w:color="097dc2"/i);expect(xml).toContain('w:sz="24"');
   const documentMedia=Object.keys(files).find(k=>k.startsWith('word/media/'));expect(files[documentMedia].length).toBeGreaterThan(1000);
   click.mockRestore();vi.unstubAllGlobals();
+});
+
+it('keeps footer text in separate cells when page numbering is disabled', async () => {
+  const {unzipSync,strFromU8}=await import('fflate');
+  URL.createObjectURL=vi.fn(()=> 'blob:footer');URL.revokeObjectURL=vi.fn();const click=vi.spyOn(HTMLAnchorElement.prototype,'click').mockImplementation(()=>{});
+  const doc={pages:[{kind:'standard',content:{type:'doc',content:[{type:'paragraph',content:[{type:'text',text:'Body'}]}]}}]};
+  await exportDocx(doc,'Document',{showHeader:false,showFooter:true,showPageNumbers:false,footerText:'LEFT LABEL',footerRight:'RIGHT LABEL',pageSize:'Letter',margin:'wide'});
+  const blob=URL.createObjectURL.mock.calls[0][0];const bytes=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(new Uint8Array(reader.result));reader.onerror=reject;reader.readAsArrayBuffer(blob);});
+  const files=unzipSync(bytes),footer=strFromU8(files['word/footer1.xml']);
+  const ns='http://schemas.openxmlformats.org/wordprocessingml/2006/main',parsed=new DOMParser().parseFromString(footer,'application/xml');const cells=Array.from(parsed.getElementsByTagNameNS(ns,'tc'));
+  expect(cells).toHaveLength(2);expect(cells[0].textContent).toContain('LEFT LABEL');expect(cells[1].textContent).toContain('RIGHT LABEL');
+  expect(cells[1].getElementsByTagNameNS(ns,'jc')[0].getAttributeNS(ns,'val')).toBe('right');expect(footer).not.toContain('NUMPAGES');expect(files['word/header1.xml']).toBeUndefined();
+  click.mockRestore();
 });

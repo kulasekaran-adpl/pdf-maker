@@ -1,7 +1,7 @@
 import {
   Document, Packer, Paragraph, TextRun, ImageRun, HeadingLevel, Table, TableRow,
   TableCell, WidthType, AlignmentType, Header, Footer, PageNumber, PageBreak,
-  TabStopType, BorderStyle, LineRuleType, TableLayoutType, ExternalHyperlink,
+  BorderStyle, LineRuleType, TableLayoutType, ExternalHyperlink,
 } from 'docx';
 import { download, filename } from './export';
 
@@ -106,7 +106,7 @@ function convertNode(node, context) {
     return [new Paragraph({
       pageBreakBefore:takePageBreak(context), children:inlineRuns(node,run), spacing, alignment:alignment(node.attrs?.textAlign),
       heading:heading ? ({1:HeadingLevel.HEADING_1,2:HeadingLevel.HEADING_2,3:HeadingLevel.HEADING_3})[heading] : undefined,
-      keepNext:heading>0, indent:context.quote?{left:px(16)}:undefined,
+      keepNext:heading>0, indent:context.quote?{left:px(16)}:context.cover&&heading===1?{right:Math.max(0,context.usableWidth-px(510))}:context.cover&&node.type==='paragraph'&&context.previous?.type==='heading'&&context.previous.attrs?.level===1?{right:Math.max(0,context.usableWidth-px(490))}:undefined,
       border:context.quote?{left:{style:BorderStyle.SINGLE,size:18,color:context.accent,space:8}}:undefined,
       bullet:context.list?.type==='bulletList'?{level:context.list.level}:undefined,
       numbering:context.list?.type==='orderedList'?{reference:'ordered',level:context.list.level,instance:context.list.instance}:undefined,
@@ -155,18 +155,34 @@ export async function exportDocx(input,title,settings={}) {
   const children=pages.flatMap((page,pageIndex)=>{
     let coverParagraphSeen=false;
     const nodes=page.content?.content || [];
-    if(!nodes.length)return [new Paragraph({pageBreakBefore:pageIndex>0,spacing:lineSpacing(23.4,14)})];
     const breakState={pending:pageIndex>0};
-    return nodes.flatMap((node,index)=>{
+    // CSS page decorations are not part of the editor HTML. Recreate the cover's
+    // accent as an editable paragraph border rather than relying on floating shapes.
+    const coverBand=page.kind==='cover' ? [new Paragraph({pageBreakBefore:takePageBreak({breakState}),keepNext:true,spacing:lineSpacing(1,8),border:{bottom:{style:BorderStyle.SINGLE,size:24,color:accent,space:0}}})] : [];
+    if(!nodes.length)return [...coverBand,new Paragraph({pageBreakBefore:takePageBreak({breakState}),spacing:lineSpacing(23.4,14)})];
+    return [...coverBand,...nodes.flatMap((node,index)=>{
       const firstCoverParagraph=page.kind==='cover' && node.type==='paragraph' && !coverParagraphSeen;
       if(node.type==='paragraph')coverParagraphSeen=true;
       return convertNode(node,{cover:page.kind==='cover',firstCoverParagraph,index,previous:nodes[index-1],breakState,images,usableWidth,accent,counter});
-    });
+    })];
   });
   const makeLogo=()=>{const image=images.get(logoNode);const scale=Math.min(1,25/image.width,17/image.height);return new ImageRun({type:image.type,data:image.data,transformation:{width:Math.max(1,Math.round(image.width*scale)),height:Math.max(1,Math.round(image.height*scale))}});};
   const headerRun={font:FONTS.body,size:12,bold:true,color:COLORS.header};
-  const header=settings.showHeader ? new Header({children:[new Paragraph({tabStops:[{type:TabStopType.RIGHT,position:usableWidth}],spacing:lineSpacing(39,0),border:{bottom:{style:BorderStyle.SINGLE,size:4,color:'E6EBEF',space:0}},children:[...(settings.showLogo&&logoNode?[makeLogo(),new TextRun('  ')]:[]),new TextRun({...headerRun,text:settings.headerLeft ?? 'ADPL DOCS'}),new TextRun({...headerRun,text:`\t${settings.headerRight ?? settings.headerText ?? ''}`})]})]}) : undefined;
-  const footer=settings.showFooter ? new Footer({children:[new Paragraph({tabStops:[{type:TabStopType.RIGHT,position:usableWidth}],spacing:lineSpacing(17,0),border:{top:{style:BorderStyle.SINGLE,size:4,color:'E7EDF1',space:8}},children:[...(settings.showFooterLogo&&logoNode?[makeLogo(),new TextRun('  ')]:[]),new TextRun({...headerRun,text:settings.footerText || ''}),new TextRun({...headerRun,text:`\t${settings.footerRight || ''}`}),...(settings.showPageNumbers?[new TextRun({...headerRun,text:'  ·  '}),new TextRun({...headerRun,children:[PageNumber.CURRENT,' / ',PageNumber.TOTAL_PAGES]})]:[])]})]}) : undefined;
+  // Google Docs may drop Word tab stops when importing. A fixed two-column,
+  // borderless table uses real left/right paragraph alignment in both consumers.
+  const makeChromeTable=(leftRuns,rightRuns,isHeader)=>{
+    const leftWidth=Math.floor(usableWidth/2),rightWidth=usableWidth-leftWidth;
+    const none={style:BorderStyle.NONE,size:0,color:'FFFFFF'};
+    const rule={style:BorderStyle.SINGLE,size:4,color:isHeader?'E6EBEF':'E7EDF1'};
+    const cell=(width,children,side)=>new TableCell({width:{size:width,type:WidthType.DXA},children:[new Paragraph({alignment:side,spacing:lineSpacing(isHeader?39:17,0),children})]});
+    return new Table({width:{size:usableWidth,type:WidthType.DXA},columnWidths:[leftWidth,rightWidth],layout:TableLayoutType.FIXED,indent:{size:0,type:WidthType.DXA},margins:{top:0,bottom:0,left:0,right:0},borders:{top:isHeader?none:rule,bottom:isHeader?rule:none,left:none,right:none,insideHorizontal:none,insideVertical:none},rows:[new TableRow({children:[cell(leftWidth,leftRuns,AlignmentType.LEFT),cell(rightWidth,rightRuns,AlignmentType.RIGHT)]})]});
+  };
+  const header=settings.showHeader ? new Header({children:[makeChromeTable(
+    [...(settings.showLogo&&logoNode?[makeLogo(),new TextRun('  ')]:[]),new TextRun({...headerRun,text:settings.headerLeft ?? 'ADPL DOCS'})],
+    [new TextRun({...headerRun,text:settings.headerRight ?? settings.headerText ?? ''})],true)]}) : undefined;
+  const footer=settings.showFooter ? new Footer({children:[makeChromeTable(
+    [...(settings.showFooterLogo&&logoNode?[makeLogo(),new TextRun('  ')]:[]),new TextRun({...headerRun,text:settings.footerText || ''})],
+    [new TextRun({...headerRun,text:settings.footerRight || ''}),...(settings.showPageNumbers?[new TextRun({...headerRun,text:'  ·  '}),new TextRun({...headerRun,children:[PageNumber.CURRENT,' / ',PageNumber.TOTAL_PAGES]})]:[])],false)]}) : undefined;
   const levels=Array.from({length:9},(_,level)=>({level,format:'decimal',text:`%${level+1}.`,alignment:AlignmentType.START,style:{paragraph:{indent:{left:px(23*(level+1)),hanging:px(12)}}}}));
   const doc=new Document({
     styles:{default:{document:{run:{font:FONTS.body,size:20,color:COLORS.body},paragraph:{spacing:lineSpacing(23.4,14)}}}},
