@@ -98,6 +98,18 @@ describe('multi-page documents and AI handoff',()=>{
     const blob=URL.createObjectURL.mock.calls[0][0];const text=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=reject;reader.readAsText(blob);});
     const backup=JSON.parse(text);expect(backup.version).toBe(3);expect(backup.document.pages).toHaveLength(10);expect(backup.document.settings.footerText).toBe('ADPL client team');expect(backup.document.settings.headerLeft).toBe('Client name');expect(backup.document.settings.headerRight).toBe('Project code');expect(backup.document.pages[9].content).toContain('data:image/png');expect(backup.ai_instructions.fields['document.pages']).toBeTruthy();
   });
+  it('exports the full proposal to a page-aware Word document',async()=>{
+    const {unzipSync,strFromU8}=await import('fflate');
+    class MockImage {constructor(){this.naturalWidth=500;this.naturalHeight=304;}set src(value){queueMicrotask(()=>this.onload());}}
+    vi.stubGlobal('Image',MockImage);URL.createObjectURL=vi.fn(()=> 'blob:word');URL.revokeObjectURL=vi.fn();vi.spyOn(HTMLAnchorElement.prototype,'click').mockImplementation(()=>{});
+    render(<App/>);fireEvent.click(screen.getByRole('button',{name:'Export'}));fireEvent.click(screen.getByRole('button',{name:/Word document/i}));
+    await waitFor(()=>expect(URL.createObjectURL).toHaveBeenCalledOnce());const blob=URL.createObjectURL.mock.calls[0][0];
+    const bytes=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(new Uint8Array(reader.result));reader.onerror=reject;reader.readAsArrayBuffer(blob);});
+    const files=unzipSync(bytes),xml=strFromU8(files['word/document.xml']);
+    expect(xml).toContain('Business proposal');expect(xml).toContain('Executive summary');expect(xml).toContain('Investment');expect(xml).toContain('Next steps');
+    expect((xml.match(/<w:pageBreakBefore/g)||[]).length).toBe(9);expect(xml).toContain('w:val="69"');expect(files['word/header1.xml']).toBeTruthy();expect(files['word/footer1.xml']).toBeTruthy();
+    vi.unstubAllGlobals();
+  });
   it('opens AI handoff and provides a downloadable template',()=>{
     URL.createObjectURL=vi.fn(()=> 'blob:kit');URL.revokeObjectURL=vi.fn();vi.spyOn(HTMLAnchorElement.prototype,'click').mockImplementation(()=>{});
     render(<App/>);fireEvent.click(screen.getAllByRole('button',{name:'AI handoff'})[0]);

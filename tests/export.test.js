@@ -48,3 +48,30 @@ it('includes page breaks and shared branding in the Word package', async () => {
   expect(strFromU8(files['word/footer1.xml'])).toContain('FOOTER TEXT');
   click.mockRestore();context.mockRestore();data.mockRestore();vi.unstubAllGlobals();
 });
+
+it('preserves page-aware cover styling, table grid, links, and correctly positioned headers and footers', async () => {
+  const { unzipSync, strFromU8 } = await import('fflate');
+  const { default: logo } = await import('../public/adpl-logo.png?inline');
+  class MockImage { constructor(){this.naturalWidth=500;this.naturalHeight=304;} set src(value){this._src=value;queueMicrotask(()=>this.onload());} }
+  vi.stubGlobal('Image',MockImage);
+  URL.createObjectURL=vi.fn(()=> 'blob:layout');URL.revokeObjectURL=vi.fn();
+  const click=vi.spyOn(HTMLAnchorElement.prototype,'click').mockImplementation(()=>{});
+  const text=(t,marks)=>({type:'text',text:t,...(marks?{marks}:{})});
+  const cell=(value,width,type='tableCell')=>({type,attrs:{colwidth:[width]},content:[{type:'paragraph',content:[text(value)]}]});
+  const pages=[
+    {kind:'cover',content:{type:'doc',content:[{type:'image',attrs:{src:logo,alt:'ADPL logo',width:100}},{type:'paragraph',content:[text('ADPL / DOCUMENT STUDIO')]},{type:'heading',attrs:{level:1},content:[text('Proposal')]},{type:'paragraph',content:[text('Cover subtitle')]}]}},
+    {kind:'standard',content:{type:'doc',content:[{type:'table',content:[{type:'tableRow',content:[cell('Left',100,'tableHeader'),cell('Right',200,'tableHeader')]}]},{type:'paragraph',attrs:{textAlign:'center'},content:[text('Link',[{type:'link',attrs:{href:'https://example.com'}}])]}]}},
+    {kind:'standard',content:{type:'doc',content:[{type:'blockquote',content:[{type:'paragraph',content:[text('Quote')]}]}]}},
+  ];
+  await exportDocx({pages},'Proposal',{logo,showHeader:true,showLogo:true,showFooter:true,showFooterLogo:true,showPageNumbers:true,headerLeft:'ADPL',headerRight:'PROJECT',footerText:'LEFT',footerRight:'RIGHT',pageSize:'A4',margin:'normal',accent:'#097dc2'});
+  const blob=URL.createObjectURL.mock.calls[0][0];const bytes=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(new Uint8Array(reader.result));reader.onerror=reject;reader.readAsArrayBuffer(blob);});
+  const files=unzipSync(bytes),xml=strFromU8(files['word/document.xml']),styles=strFromU8(files['word/styles.xml']);
+  const header=strFromU8(files['word/header1.xml']),footer=strFromU8(files['word/footer1.xml']);
+  expect(xml).toContain('w:val="69"'); // 46px cover title, not Word's default heading
+  expect(xml).toContain('w:val="center"');expect(xml).toContain('w:pageBreakBefore');expect(xml).toContain('w:type="page"');
+  expect(xml).toContain('w:tblGrid');expect(xml).toContain('w:gridCol');expect(xml).toContain('w:fill="F1F6F8"');
+  expect(xml).toContain('w:hyperlink');expect(strFromU8(files['word/_rels/document.xml.rels'])).toContain('https://example.com');
+  expect(styles).toContain('DM Sans');expect(header).toContain('w:tab');expect(footer).toContain('w:tab');
+  const documentMedia=Object.keys(files).find(k=>k.startsWith('word/media/'));expect(files[documentMedia].length).toBeGreaterThan(1000);
+  click.mockRestore();vi.unstubAllGlobals();
+});
