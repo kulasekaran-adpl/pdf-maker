@@ -1,4 +1,4 @@
-import { Document, Packer, Paragraph, TextRun, ImageRun, HeadingLevel, Table, TableRow, TableCell, WidthType, AlignmentType, Header, Footer, PageNumber, PageBreak } from 'docx';
+import { Document, Packer, Paragraph, TextRun, ImageRun, HeadingLevel, Table, TableRow, TableCell, WidthType, AlignmentType, Header, Footer, PageNumber, PageBreak, TabStopType } from 'docx';
 import { download, filename } from './export';
 
 function textRuns(node) {
@@ -23,7 +23,7 @@ async function prepareImages(json) {
   const nodes=[]; const walk=node=>{if(node.type==='image')nodes.push(node);(node.content || []).forEach(walk);}; walk(json);
   const images=new Map();
   await Promise.all(nodes.map(node=>new Promise((resolve,reject)=>{
-    const image=new Image(); image.onload=()=>{try{const scale=Math.min(1,600/image.naturalWidth,800/image.naturalHeight);const width=Math.max(1,Math.round(image.naturalWidth*scale)),height=Math.max(1,Math.round(image.naturalHeight*scale));const canvas=document.createElement('canvas');canvas.width=width;canvas.height=height;canvas.getContext('2d').drawImage(image,0,0,width,height);const binary=atob(canvas.toDataURL('image/png').split(',')[1]);const data=Uint8Array.from(binary,c=>c.charCodeAt(0));images.set(node,{data,width,height});resolve();}catch{reject(new Error('Could not embed an image. Use an image inserted from your device.'));}}; image.onerror=()=>reject(new Error('Could not load an image for Word export.')); image.src=node.attrs?.src || '';
+    const image=new Image(); image.onload=()=>{try{const rawWidth=Number(node.attrs?.width),rawHeight=Number(node.attrs?.height);const requestedWidth=Number.isFinite(rawWidth)&&rawWidth>0?rawWidth:image.naturalWidth;const requestedHeight=Number.isFinite(rawHeight)&&rawHeight>0?rawHeight:(requestedWidth*image.naturalHeight/image.naturalWidth);const scale=Math.min(1,600/requestedWidth,800/requestedHeight);const width=Math.max(1,Math.round(requestedWidth*scale)),height=Math.max(1,Math.round(requestedHeight*scale));const canvas=document.createElement('canvas');canvas.width=width;canvas.height=height;canvas.getContext('2d').drawImage(image,0,0,width,height);const binary=atob(canvas.toDataURL('image/png').split(',')[1]);const data=Uint8Array.from(binary,c=>c.charCodeAt(0));images.set(node,{data,width,height});resolve();}catch{reject(new Error('Could not embed an image. Use an image inserted from your device.'));}}; image.onerror=()=>reject(new Error('Could not load an image for Word export.')); image.src=node.attrs?.src || '';
   })));
   return images;
 }
@@ -32,9 +32,10 @@ export async function exportDocx(json,title,settings) {
   const imageTree=logoNode ? {type:'doc',content:[...(json.content || []),logoNode]} : json;
   const images=await prepareImages(imageTree);const children=(json.content || []).flatMap(node=>convertNode(node,images));
   const makeLogo=()=>{const image=images.get(logoNode);const scale=Math.min(1,40/image.width,22/image.height);return new ImageRun({type:'png',data:image.data,transformation:{width:Math.max(1,Math.round(image.width*scale)),height:Math.max(1,Math.round(image.height*scale))}});};
-  const header=settings?.showHeader ? new Header({children:[new Paragraph({children:[...(settings.showLogo&&logoNode?[makeLogo(),new TextRun('  ')]:[]),new TextRun({text:'ADPL DOCS',bold:true}),new TextRun(`    ${settings.headerText}`)]})]}) : undefined;
-  const footer=settings?.showFooter ? new Footer({children:[new Paragraph({children:[...(settings.showFooterLogo&&logoNode?[makeLogo(),new TextRun('  ')]:[]),new TextRun(`${settings.footerText}    ${settings.footerRight}`),...(settings.showPageNumbers?[new TextRun('    '),new TextRun({children:[PageNumber.CURRENT,' / ',PageNumber.TOTAL_PAGES]})]:[])]})]}) : undefined;
   const margin=settings?.margin==='narrow'?567:settings?.margin==='wide'?1474:1134;
+  const usableWidth=(settings?.pageSize==='Letter'?12240:11906)-2*margin;
+  const header=settings?.showHeader ? new Header({children:[new Paragraph({tabStops:[{type:TabStopType.RIGHT,position:usableWidth}],children:[...(settings.showLogo&&logoNode?[makeLogo(),new TextRun('  ')]:[]),new TextRun({text:settings.headerLeft ?? 'ADPL DOCS',bold:true}),new TextRun(`\t${settings.headerRight ?? settings.headerText ?? ''}`)]})]}) : undefined;
+  const footer=settings?.showFooter ? new Footer({children:[new Paragraph({children:[...(settings.showFooterLogo&&logoNode?[makeLogo(),new TextRun('  ')]:[]),new TextRun(`${settings.footerText}    ${settings.footerRight}`),...(settings.showPageNumbers?[new TextRun('    '),new TextRun({children:[PageNumber.CURRENT,' / ',PageNumber.TOTAL_PAGES]})]:[])]})]}) : undefined;
   const page=settings ? {size:settings.pageSize==='Letter'?{width:12240,height:15840}:{width:11906,height:16838},margin:{top:margin,bottom:margin,left:margin,right:margin}} : undefined;
   const doc=new Document({numbering:{config:[{reference:'ordered',levels:[{level:0,format:'decimal',text:'%1.',alignment:AlignmentType.START}]}]},sections:[{properties:page?{page}:undefined,headers:header?{default:header}:undefined,footers:footer?{default:footer}:undefined,children:children.length?children:[new Paragraph('')]}]});
   download(await Packer.toBlob(doc),`${filename(title)}.docx`,'application/vnd.openxmlformats-officedocument.wordprocessingml.document');

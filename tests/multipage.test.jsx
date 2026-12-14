@@ -14,12 +14,41 @@ describe('multi-page documents and AI handoff',()=>{
   it('provides nine templates and a ten-page structured AI proposal',()=>{
     expect(TEMPLATES.length).toBeGreaterThanOrEqual(8);
     const kit=makeAIKit();expect(kit.format).toBe('adpl-docs');expect(kit.version).toBe(3);expect(kit.document.pages).toHaveLength(10);
-    expect(kit.document.pages[0].kind).toBe('cover');
+    expect(kit.document.pages[0].kind).toBe('cover');expect(kit.document.pages[0].content.startsWith('<img')).toBe(true);
     expect(kit.document.pages.some(p=>p.content.includes('<table>'))).toBe(true);
     expect(kit.document.pages[9].content).toContain('data:image/png');
     expect(kit.ai_instructions.instructions.join(' ')).toContain('HTML string');
     expect(normalizeDocument(kit.document).pages).toHaveLength(10);
     expect(guidanceForDocument({title:'Report',pages:[{},{}]}).instructions.join(' ')).toContain('all 2 pages');
+  });
+  it('keeps legacy header text as the right-side header on import',()=>{
+    const doc=normalizeDocument({title:'Legacy',content:'<p>Text</p>',settings:{headerText:'Legacy right'}});
+    expect(doc.settings.headerLeft).toBe('ADPL DOCS');expect(doc.settings.headerRight).toBe('Legacy right');
+  });
+  it('adds an editable logo to a page without replacing its content',async()=>{
+    const {container}=render(<App/>);fireEvent.click(screen.getByRole('button',{name:/02.*Executive summary/i}));
+    await waitFor(()=>expect(content()).toContain('Executive summary'));
+    fireEvent.click(screen.getByRole('button',{name:'Insert logo at top of page'}));
+    const page=container.querySelector('.editor-content .tiptap');expect(page.firstElementChild.tagName).toBe('IMG');expect(page.textContent).toContain('Executive summary');
+    fireEvent.click(screen.getByTitle('Next page'));fireEvent.click(screen.getByRole('button',{name:/02.*Executive summary/i}));
+    await waitFor(()=>expect(container.querySelector('.editor-content .tiptap').firstElementChild.tagName).toBe('IMG'));
+  });
+  it('lets users select and edit the logo image on the cover',async()=>{
+    const {container}=render(<App/>);const image=container.querySelector('.editor-content .tiptap img');
+    expect(image).toBeTruthy();fireEvent.click(image,{button:0});
+    await waitFor(()=>expect(screen.getByLabelText('Image width in pixels')).toBeTruthy());
+    fireEvent.change(screen.getByLabelText('Image width in pixels'),{target:{value:'140'}});
+    expect(container.querySelector('.editor-content .tiptap img').getAttribute('width')).toBe('140');
+    fireEvent.change(screen.getByLabelText('Image description'),{target:{value:'Updated logo'}});
+    expect(container.querySelector('.editor-content .tiptap img').getAttribute('alt')).toBe('Updated logo');
+  });
+  it('replaces a selected cover image without adding a second image',async()=>{
+    const {container}=render(<App/>);fireEvent.click(container.querySelector('.editor-content .tiptap img'));
+    fireEvent.click(screen.getByRole('button',{name:'Replace'}));
+    const file=new File(['example image bytes'],'replacement.png',{type:'image/png'});
+    fireEvent.change(container.querySelector('input[type="file"][accept^="image/"]'),{target:{files:[file]}});
+    await waitFor(()=>expect(container.querySelector('.editor-content .tiptap img')?.getAttribute('alt')).toBe('replacement.png'));
+    expect(container.querySelectorAll('.editor-content .tiptap img')).toHaveLength(1);
   });
   it('navigates, duplicates, reorders, and deletes pages',async()=>{
     render(<App/>);
@@ -42,13 +71,14 @@ describe('multi-page documents and AI handoff',()=>{
   });
   it('applies editable header, footer, logo and page numbering across all pages',async()=>{
     const {container}=render(<App/>);
-    fireEvent.change(screen.getByLabelText('Header text'),{target:{value:'CLIENT COPY'}});
+    fireEvent.change(screen.getByLabelText('Header left'),{target:{value:'ADPL CONSULTING'}});
+    fireEvent.change(screen.getByLabelText('Header right'),{target:{value:'CLIENT COPY'}});
     fireEvent.change(screen.getByLabelText('Footer left'),{target:{value:'ADPL Consulting'}});
     fireEvent.change(screen.getByLabelText('Footer right'),{target:{value:'Internal review'}});
     fireEvent.click(screen.getByRole('switch',{name:'Footer logo'}));
     fireEvent.click(screen.getByRole('switch',{name:'Footer logo'}));
     const pages=container.querySelectorAll('.print-page');
-    expect(pages).toHaveLength(10);expect(pages[9].textContent).toContain('CLIENT COPY');expect(pages[9].textContent).toContain('ADPL Consulting');expect(pages[9].textContent).toContain('Internal review');expect(pages[9].textContent).toContain('10 / 10');expect(pages[9].querySelector('.page-footer img')).toBeTruthy();
+    expect(pages).toHaveLength(10);expect(pages[9].textContent).toContain('CLIENT COPY');expect(pages[9].textContent).toContain('ADPL CONSULTING');expect(pages[9].textContent).toContain('ADPL Consulting');expect(pages[9].textContent).toContain('Internal review');expect(pages[9].textContent).toContain('10 / 10');expect(pages[9].querySelector('.page-footer img')).toBeTruthy();
     await waitFor(()=>expect(JSON.parse(localStorage.getItem('adpl-docs-workspace-v2')).documents[0].settings.footerText).toBe('ADPL Consulting'));
   });
   it('imports an AI-edited proposal without losing pages, formatting or images',async()=>{
@@ -63,10 +93,10 @@ describe('multi-page documents and AI handoff',()=>{
   });
   it('exports all pages with editable branding in the JSON backup',async()=>{
     URL.createObjectURL=vi.fn(()=> 'blob:backup');URL.revokeObjectURL=vi.fn();vi.spyOn(HTMLAnchorElement.prototype,'click').mockImplementation(()=>{});
-    render(<App/>);fireEvent.change(screen.getByLabelText('Footer left'),{target:{value:'ADPL client team'}});
+    render(<App/>);fireEvent.change(screen.getByLabelText('Footer left'),{target:{value:'ADPL client team'}});fireEvent.change(screen.getByLabelText('Header left'),{target:{value:'Client name'}});fireEvent.change(screen.getByLabelText('Header right'),{target:{value:'Project code'}});
     fireEvent.click(screen.getByRole('button',{name:'Export'}));fireEvent.click(screen.getByRole('button',{name:/JSON backup/i}));
     const blob=URL.createObjectURL.mock.calls[0][0];const text=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=reject;reader.readAsText(blob);});
-    const backup=JSON.parse(text);expect(backup.version).toBe(3);expect(backup.document.pages).toHaveLength(10);expect(backup.document.settings.footerText).toBe('ADPL client team');expect(backup.document.pages[9].content).toContain('data:image/png');expect(backup.ai_instructions.fields['document.pages']).toBeTruthy();
+    const backup=JSON.parse(text);expect(backup.version).toBe(3);expect(backup.document.pages).toHaveLength(10);expect(backup.document.settings.footerText).toBe('ADPL client team');expect(backup.document.settings.headerLeft).toBe('Client name');expect(backup.document.settings.headerRight).toBe('Project code');expect(backup.document.pages[9].content).toContain('data:image/png');expect(backup.ai_instructions.fields['document.pages']).toBeTruthy();
   });
   it('opens AI handoff and provides a downloadable template',()=>{
     URL.createObjectURL=vi.fn(()=> 'blob:kit');URL.revokeObjectURL=vi.fn();vi.spyOn(HTMLAnchorElement.prototype,'click').mockImplementation(()=>{});

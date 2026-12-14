@@ -37,14 +37,14 @@ it('includes page breaks and shared branding in the Word package', async () => {
   const context=vi.spyOn(HTMLCanvasElement.prototype,'getContext').mockReturnValue({drawImage:vi.fn()});
   const data=vi.spyOn(HTMLCanvasElement.prototype,'toDataURL').mockReturnValue('data:image/png;base64,aGVsbG8=');
   URL.createObjectURL=vi.fn(()=> 'blob:test');URL.revokeObjectURL=vi.fn();const click=vi.spyOn(HTMLAnchorElement.prototype,'click').mockImplementation(()=>{});
-  const doc={type:'doc',content:[{type:'paragraph',content:[{type:'text',text:'First page'}]},{type:'pageBreak'},{type:'paragraph',content:[{type:'text',text:'Second page'}]}]};
-  await exportDocx(doc,'Multi-page',{logo:'data:image/png;base64,aGVsbG8=',showHeader:true,showLogo:true,showFooter:true,showFooterLogo:true,showPageNumbers:true,headerText:'HEADER TEXT',footerText:'FOOTER TEXT',footerRight:'CONFIDENTIAL',pageSize:'A4',margin:'normal'});
+  const doc={type:'doc',content:[{type:'image',attrs:{src:'data:image/png;base64,aGVsbG8=',alt:'Cover logo',width:50}},{type:'paragraph',content:[{type:'text',text:'First page'}]},{type:'pageBreak'},{type:'paragraph',content:[{type:'text',text:'Second page'}]}]};
+  await exportDocx(doc,'Multi-page',{logo:'data:image/png;base64,aGVsbG8=',showHeader:true,showLogo:true,showFooter:true,showFooterLogo:true,showPageNumbers:true,headerLeft:'LEFT HEADER',headerRight:'RIGHT HEADER',footerText:'FOOTER TEXT',footerRight:'CONFIDENTIAL',pageSize:'A4',margin:'normal'});
   const blob=URL.createObjectURL.mock.calls[0][0];
   const bytes=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(new Uint8Array(reader.result));reader.onerror=reject;reader.readAsArrayBuffer(blob);});
   const files=unzipSync(bytes);const xml=strFromU8(files['word/document.xml']);
-  expect(xml).toContain('First page');expect(xml).toContain('Second page');expect(xml).toContain('w:type="page"');
+  expect(xml).toContain('First page');expect(xml).toContain('Second page');expect(xml).toContain('w:type="page"');expect(xml).toContain('cx="476250"');
   expect(Object.keys(files).some(k=>k.startsWith('word/media/'))).toBe(true);
-  expect(strFromU8(files['word/header1.xml'])).toContain('HEADER TEXT');
+  expect(strFromU8(files['word/header1.xml'])).toContain('LEFT HEADER');expect(strFromU8(files['word/header1.xml'])).toContain('RIGHT HEADER');
   expect(strFromU8(files['word/footer1.xml'])).toContain('FOOTER TEXT');
   click.mockRestore();context.mockRestore();data.mockRestore();vi.unstubAllGlobals();
 });

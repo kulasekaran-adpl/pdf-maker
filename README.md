@@ -15,7 +15,7 @@ npm run build
 
 The template library includes a ten-page business proposal, ADPL document, ADPL report, client-shareable document, project brief, statement of work, meeting notes, case study, and a blank document. Covers and body pages are independently editable. Use the Pages sidebar and page controls to add, reorder, duplicate, rename, and delete pages. Choose a cover or standard style per page.
 
-Document settings apply across all pages: page size, margins, accent, editable header and footer text, optional page numbers, and a bundled ADPL logo or uploaded logo. The rich-text editor supports headings, text styles, alignment, lists, tables, images, links, and more. Find and replace is case-sensitive and operates within individual text runs on the selected page.
+Document settings apply across all pages: page size, margins, accent, editable left and right header and footer text, optional page numbers, and a bundled ADPL logo or uploaded logo. New template covers include an editable image of the logo. To add one to an existing cover, use **Insert logo at top of page** in document settings. Select a body image to resize, replace, update its description, or remove it using the toolbar. The cover image is independent of the shared header/footer logo. The rich-text editor supports headings, text styles, alignment, lists, tables, images, links, and more. Find and replace is case-sensitive and operates within individual text runs on the selected page.
 
 ## AI handoff
 
