@@ -1,24 +1,36 @@
 # ADPL Docs
 
-A browser-based document studio built with React and Vite. Create polished documents from templates, edit them inline, customize the page, and export to PDF (through your browser's print dialog), DOCX, HTML, plain text, Markdown, or a portable JSON backup. Documents are saved automatically in this browser's local storage; they are not synced to a server.
+A React document workspace for creating branded, multi-page documents. It runs in the browser; it does not send documents to a server or connect directly to an AI service.
 
 ## Development
 
 ```sh
 npm ci
 npm run dev
-npm run build
 npm test
+npm run build
 ```
+
+## Documents and templates
+
+The template library includes a ten-page business proposal, ADPL document, ADPL report, client-shareable document, project brief, statement of work, meeting notes, case study, and a blank document. Covers and body pages are independently editable. Use the Pages sidebar and page controls to add, reorder, duplicate, rename, and delete pages. Choose a cover or standard style per page.
+
+Document settings apply across all pages: page size, margins, accent, editable header and footer text, optional page numbers, and a bundled ADPL logo or uploaded logo. The rich-text editor supports headings, text styles, alignment, lists, tables, images, links, and more. Find and replace is case-sensitive and operates within individual text runs on the selected page.
+
+## AI handoff
+
+1. Open **AI handoff** and download the ten-page proposal JSON. It contains instructional placeholders, the editable page HTML, a body image, branding settings, template information, supported-format guidance, and a recommended prompt.
+2. Upload the JSON to your chosen AI agent, along with project details and the recommended prompt. Follow your organization's data-sharing policies. ADPL Docs does not communicate with the agent.
+3. Import the complete JSON returned by the agent. It is added as a new document. Review all pages, formatting, images, facts, and commercial details before exporting or sharing.
+
+The version 3 JSON envelope contains `format`, `version`, `template_information`, `ai_instructions`, and `document`. The document contains an ordered `pages` array; each page has an `id`, `title`, `kind` (`cover` or `standard`) and `content` (supported HTML). The shared `settings` object contains branding and page settings. An empty `settings.logo` uses the bundled ADPL logo; uploaded logos and body images are embedded as data URLs. AI guidance is metadata and is not rendered in the document. JSON backups from earlier versions remain importable.
+
+## Data, privacy, and export limits
+
+Documents are saved in this browser's local storage and are not synced. Clearing browser data removes them. Export JSON backups to keep or transfer copies. Imports add documents rather than replacing existing ones. Images are limited to 2 MB each and JSON imports to 10 MB; browser storage quotas may be smaller.
+
+PDF uses the browser print dialog. Every authored page begins on a new printed page, but content that exceeds a page can flow to an additional sheet; check the print preview. Word export includes page breaks, basic formatting, tables, images, and shared header/footer branding, but is not pixel-identical to the editor. HTML preserves visual content, while Markdown and plain text have reduced formatting. Review every exported file before sharing.
 
 ## GitHub Pages
 
-The deployment workflow template in `deploy/github-pages.yml` builds and deploys `main` to GitHub Pages. To activate it, copy it to `.github/workflows/deploy.yml` using a GitHub connection with workflow-write permission. In the repository settings, set **Pages → Build and deployment → Source** to **GitHub Actions**. The workflow can also be started manually from the Actions tab. Vite uses a relative base path so it works on project Pages URLs. Changes on this feature branch must be merged into `main` before push-triggered deployment.
-
-## Data and privacy
-
-Use **Export → JSON backup** to transfer a document to another browser or device; use **Import JSON** to restore it. Imports add a new document to the workspace without replacing the current one; backups from the earlier editor are also supported. Local browser data can be cleared by browser settings, so keep backups of important work. PDF output uses your browser's print-to-PDF feature and depends on browser print settings.
-
-## Editor and export notes
-
-The editor supports rich text, links, tables, images, headings, an outline, find and replace, multiple local documents, and configurable page settings. Find and replace is case-sensitive and matches within individual text runs. Images are limited to 2 MB each; browser storage quotas may be smaller than the total size of your documents. Keep JSON backups. PDF uses browser printing; long documents flow over print pages rather than being paginated in the editor. DOCX supports common text formatting, lists, tables, and embedded images, but is not a pixel-identical representation of the editor.
+The deployment workflow template in `deploy/github-pages.yml` builds and deploys `main` to GitHub Pages. To activate it, copy it to `.github/workflows/deploy.yml` using a GitHub connection with workflow-write permission. In repository settings, set **Pages → Build and deployment → Source** to **GitHub Actions**. Vite uses a relative base path for project Pages URLs.
